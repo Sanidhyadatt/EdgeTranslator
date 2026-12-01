@@ -9,7 +9,6 @@ import 'package:edge_translator/core/services/audio_service.dart';
 import 'package:edge_translator/core/utils/language_detector.dart';
 import 'package:edge_translator/features/translation/data/datasources/sherpa_asr_service_impl.dart';
 import 'package:edge_translator/features/translation/domain/models/chat_message.dart';
-import 'package:edge_translator/features/translation/presentation/widgets/japanese_cat_face.dart';
 import 'package:edge_translator/providers/service_providers.dart';
 import 'package:edge_translator/providers/translation_pipeline_provider.dart';
 
@@ -107,21 +106,23 @@ void main() {
     expect(find.text('English'), findsOneWidget);
     expect(find.text('Japanese'), findsWidgets);
 
-    // Floating dock (Type + single central Mic FAB + Japanese cat face mascot)
-    expect(find.text('Type'), findsOneWidget);
+    // Bottom row text bar with Enter button on right & Mic button above right
+    expect(find.text('Type'), findsNothing);
+    expect(find.byType(TextField), findsOneWidget);
+    expect(find.byIcon(Icons.arrow_upward_rounded), findsOneWidget);
     expect(find.byIcon(Icons.mic_rounded), findsOneWidget);
-    expect(find.byType(JapaneseCatFace), findsOneWidget);
+
+    final micCenter = tester.getCenter(find.byIcon(Icons.mic_rounded));
+    final textBarRect = tester.getRect(find.byType(TextField));
+    final sendCenter = tester.getCenter(find.byIcon(Icons.arrow_upward_rounded));
+    expect(micCenter.dy, lessThan(textBarRect.top));
+    expect(micCenter.dx, greaterThan(textBarRect.center.dx));
+    expect(sendCenter.dx, greaterThan(textBarRect.center.dx));
 
     // Three localized bottom navigation tabs
     expect(find.text('Translate'), findsOneWidget);
     expect(find.text('History'), findsOneWidget);
     expect(find.text('Settings'), findsOneWidget);
-
-    // Tapping Type reveals the inline text input and Send button
-    await tester.tap(find.text('Type'));
-    await tester.pump();
-    expect(find.byType(TextField), findsOneWidget);
-    expect(find.byIcon(Icons.arrow_upward_rounded), findsOneWidget);
   });
 
   test('detectLanguage correctly distinguishes Japanese and English characters', () {

@@ -4,6 +4,8 @@
 <dict>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Edge Translator requires microphone access for offline speech-to-speech translation.</string>
+	<key>GADApplicationIdentifier</key>
+	<string>ca-app-pub-2773632894504654~5802053529</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>

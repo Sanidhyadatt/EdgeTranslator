@@ -1,7 +1,6 @@
-import json
 import os
+import shutil
 import sys
-import tarfile
 import time
 import urllib.request
 
@@ -42,19 +41,9 @@ MODELS = [
         "desc": "MarianMT EN->JA Source SPM",
     },
     {
-        "url": "https://huggingface.co/Kadonox/fugumt-en-ja-onnx/resolve/main/target.spm",
-        "dest": "nmt_en_ja/target.spm",
-        "desc": "MarianMT EN->JA Target SPM",
-    },
-    {
         "url": "https://huggingface.co/Kadonox/fugumt-en-ja-onnx/resolve/main/vocab.json",
         "dest": "nmt_en_ja/vocab.json",
         "desc": "MarianMT EN->JA Vocabulary",
-    },
-    {
-        "url": "https://huggingface.co/Kadonox/fugumt-en-ja-onnx/resolve/main/tokenizer_config.json",
-        "dest": "nmt_en_ja/tokenizer_config.json",
-        "desc": "MarianMT EN->JA Tokenizer Config",
     },
     # MarianMT NMT Japanese -> English
     {
@@ -73,45 +62,19 @@ MODELS = [
         "desc": "MarianMT JA->EN Source SPM",
     },
     {
-        "url": "https://huggingface.co/Xenova/opus-mt-ja-en/resolve/main/target.spm",
-        "dest": "nmt_ja_en/target.spm",
-        "desc": "MarianMT JA->EN Target SPM",
-    },
-    {
         "url": "https://huggingface.co/Xenova/opus-mt-ja-en/resolve/main/vocab.json",
         "dest": "nmt_ja_en/vocab.json",
         "desc": "MarianMT JA->EN Vocabulary",
     },
-    {
-        "url": "https://huggingface.co/Xenova/opus-mt-ja-en/resolve/main/tokenizer_config.json",
-        "dest": "nmt_ja_en/tokenizer_config.json",
-        "desc": "MarianMT JA->EN Tokenizer Config",
-    },
-    # Sherpa Piper English TTS
-    {
-        "url": "https://huggingface.co/csukuangfj/vits-piper-en_US-lessac-medium/resolve/main/en_US-lessac-medium.onnx",
-        "dest": "tts_en/en_US-lessac-medium.onnx",
-        "desc": "Piper English VITS Model",
-    },
-    {
-        "url": "https://huggingface.co/csukuangfj/vits-piper-en_US-lessac-medium/resolve/main/tokens.txt",
-        "dest": "tts_en/tokens.txt",
-        "desc": "Piper English Tokens",
-    },
-    {
-        "url": "https://huggingface.co/csukuangfj/vits-melo-tts-en/resolve/main/lexicon.txt",
-        "dest": "tts_en/lexicon.txt",
-        "desc": "English Lexicon Dictionary",
-    },
-    # MeloTTS Japanese TTS
+    # MeloTTS Japanese TTS (English TTS uses native OS flutter_tts)
     {
         "url": "https://huggingface.co/qqder/vits-melo-tts-ja/resolve/main/model.onnx",
-        "dest": "tts_ja/model (1).onnx",
+        "dest": "tts_ja/model.onnx",
         "desc": "MeloTTS Japanese VITS Model",
     },
     {
         "url": "https://huggingface.co/qqder/vits-melo-tts-ja/resolve/main/tokens.txt",
-        "dest": "tts_ja/tokens (2).txt",
+        "dest": "tts_ja/tokens.txt",
         "desc": "MeloTTS Japanese Tokens",
     },
     {
@@ -121,19 +84,60 @@ MODELS = [
     },
 ]
 
-ESPEAK_ARCHIVE_URL = (
-    "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/espeak-ng-data.tar.bz2"
-)
-ESPEAK_HF_TREE_URL = (
-    "https://huggingface.co/api/models/csukuangfj/vits-piper-en_US-lessac-medium/tree/main/espeak-ng-data?recursive=true"
-)
-ESPEAK_HF_RAW_BASE = (
-    "https://huggingface.co/csukuangfj/vits-piper-en_US-lessac-medium/resolve/main/"
-)
+OBSOLETE_DIRS = [
+    "tts_en",
+]
+
+OBSOLETE_FILES = [
+    "tiny-encoder.int8.onnx",
+    "tiny-decoder.int8.onnx",
+    "tiny-tokens.txt",
+    "tts_ja/model (1).onnx",
+    "tts_ja/tokens (2).txt",
+    "nmt_en_ja/target.spm",
+    "nmt_en_ja/tokenizer_config.json",
+    "nmt_ja_en/target.spm",
+    "nmt_ja_en/tokenizer_config.json",
+]
+
+
+def _migrate_legacy_filenames(target_models_dir: str) -> None:
+    migrations = [
+        ("tts_ja/model (1).onnx", "tts_ja/model.onnx"),
+        ("tts_ja/tokens (2).txt", "tts_ja/tokens.txt"),
+    ]
+    for src_rel, dst_rel in migrations:
+        src = os.path.join(target_models_dir, src_rel.replace("/", os.sep))
+        dst = os.path.join(target_models_dir, dst_rel.replace("/", os.sep))
+        if os.path.exists(src) and not os.path.exists(dst):
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            os.replace(src, dst)
+            print(f"  [MIGRATE] {src_rel} -> {dst_rel}")
+
+
+def cleanup_unused_files(target_models_dir: str) -> None:
+    for rel_dir in OBSOLETE_DIRS:
+        path = os.path.join(target_models_dir, rel_dir.replace("/", os.sep))
+        if os.path.isdir(path):
+            shutil.rmtree(path, ignore_errors=True)
+            print(f"  [CLEAN] Removed unused directory: {rel_dir}/")
+
+    for rel_file in OBSOLETE_FILES:
+        path = os.path.join(target_models_dir, rel_file.replace("/", os.sep))
+        if os.path.isfile(path):
+            os.remove(path)
+            print(f"  [CLEAN] Removed unused file: {rel_file}")
 
 
 def download_file(url: str, dest_path: str, desc: str) -> None:
     os.makedirs(os.path.dirname(dest_path), exist_ok=True)
+
+    if os.path.exists(dest_path) and os.path.getsize(dest_path) > 0:
+        # Preserve local quantized/deduplicated ONNX artifacts without re-downloading.
+        local_size = os.path.getsize(dest_path)
+        if dest_path.endswith(".onnx") and _is_locally_optimized_onnx(dest_path):
+            print(f"  [SKIP] {desc} already optimized locally ({local_size / (1024 * 1024):.2f} MB).")
+            return
 
     headers = {"User-Agent": "Mozilla/5.0"}
     req = urllib.request.Request(url, headers=headers)
@@ -190,54 +194,151 @@ def download_file(url: str, dest_path: str, desc: str) -> None:
     print(f"  [COMPLETE] {desc} in {total_time:.1f}s ({final_size / (1024 * 1024):.2f} MB)\n")
 
 
-def ensure_espeak_ng_data(target_models_dir: str) -> None:
-    tts_en_dir = os.path.join(target_models_dir, "tts_en")
-    en_dict = os.path.join(tts_en_dir, "espeak-ng-data", "en_dict")
-    if os.path.exists(en_dict) and os.path.getsize(en_dict) > 100 * 1024:
-        print("  [SKIP] espeak-ng-data already present.")
+def _is_locally_optimized_onnx(path: str) -> bool:
+    norm = path.replace("\\", "/")
+    size = os.path.getsize(path)
+    if norm.endswith("nmt_en_ja/decoder_model_quantized.onnx") and size < 60 * 1024 * 1024:
+        return True
+    if norm.endswith("tts_ja/model.onnx") and size < 80 * 1024 * 1024:
+        return True
+    return False
+
+
+def deduplicate_en_ja_shared_weight(decoder_path: str) -> None:
+    if not os.path.exists(decoder_path) or os.path.getsize(decoder_path) < 60 * 1024 * 1024:
         return
 
-    os.makedirs(tts_en_dir, exist_ok=True)
-    archive_path = os.path.join(tts_en_dir, "espeak-ng-data.tar.bz2")
     try:
-        download_file(ESPEAK_ARCHIVE_URL, archive_path, "espeak-ng-data archive")
-        with tarfile.open(archive_path, "r:bz2") as tf:
-            tf.extractall(tts_en_dir)
-        os.remove(archive_path)
-        if os.path.exists(en_dict) and os.path.getsize(en_dict) > 100 * 1024:
-            print("  [COMPLETE] Extracted espeak-ng-data.")
-            return
-    except Exception as e:
-        print(f"  [WARN] GitHub espeak-ng-data archive failed ({e}); falling back to HuggingFace tree...")
-        if os.path.exists(archive_path):
-            os.remove(archive_path)
+        import onnx
+        from onnx import helper
+    except ImportError:
+        print("  [WARN] Skipping EN->JA decoder deduplication (onnx package not installed).")
+        return
 
-    req = urllib.request.Request(ESPEAK_HF_TREE_URL, headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        entries = json.loads(resp.read().decode("utf-8"))
-    files = [entry["path"] for entry in entries if entry.get("type") == "file"]
-    print(f"  [DOWNLOAD] Fetching {len(files)} espeak-ng-data files from HuggingFace...")
-    for idx, rel in enumerate(files, 1):
-        dest = os.path.join(tts_en_dir, rel.replace("/", os.sep))
-        os.makedirs(os.path.dirname(dest), exist_ok=True)
-        if os.path.exists(dest) and os.path.getsize(dest) > 0:
-            continue
-        file_req = urllib.request.Request(
-            ESPEAK_HF_RAW_BASE + rel, headers={"User-Agent": "Mozilla/5.0"}
-        )
-        with urllib.request.urlopen(file_req, timeout=30) as f_resp, open(dest, "wb") as out_f:
-            out_f.write(f_resp.read())
-        if idx % 50 == 0 or idx == len(files):
-            print(f"             Fetched {idx}/{len(files)} espeak-ng-data files")
+    model = onnx.load(decoder_path)
+    init_names = {t.name for t in model.graph.initializer}
+    required = {
+        "model.shared.weight",
+        "model.shared.weight_quantized",
+        "model.shared.weight_scale",
+        "model.shared.weight_zero_point",
+    }
+    if not required.issubset(init_names):
+        return
+
+    transpose_idx = None
+    for idx, node in enumerate(model.graph.node):
+        if (
+            node.op_type == "Transpose"
+            and list(node.input) == ["model.shared.weight"]
+            and list(node.output) == ["model.shared.weight_transposed"]
+        ):
+            transpose_idx = idx
+            break
+
+    if transpose_idx is None:
+        return
+
+    transpose_node = model.graph.node[transpose_idx]
+    transpose_node.input[0] = "model.shared.weight_quantized"
+    transpose_node.output[0] = "model.shared.weight_transposed_quantized"
+
+    deq_node = helper.make_node(
+        "DequantizeLinear",
+        [
+            "model.shared.weight_transposed_quantized",
+            "model.shared.weight_scale",
+            "model.shared.weight_zero_point",
+        ],
+        ["model.shared.weight_transposed"],
+        name="model.shared.weight_transposed_DequantizeLinear",
+    )
+    model.graph.node.insert(transpose_idx + 1, deq_node)
+
+    kept_inits = [t for t in model.graph.initializer if t.name != "model.shared.weight"]
+    del model.graph.initializer[:]
+    model.graph.initializer.extend(kept_inits)
+
+    before_mb = os.path.getsize(decoder_path) / (1024 * 1024)
+    tmp_path = decoder_path + ".tmp"
+    onnx.save(model, tmp_path)
+    os.replace(tmp_path, decoder_path)
+    after_mb = os.path.getsize(decoder_path) / (1024 * 1024)
+    print(f"  [OPTIMIZE] EN->JA decoder shared weight deduplicated: {before_mb:.2f} MB -> {after_mb:.2f} MB")
+
+
+def compress_vits_weights_int8(model_path: str) -> None:
+    if not os.path.exists(model_path) or os.path.getsize(model_path) < 80 * 1024 * 1024:
+        return
+
+    try:
+        import numpy as np
+        import onnx
+        from onnx import TensorProto, helper, numpy_helper
+    except ImportError:
+        print("  [WARN] Skipping tts_ja INT8 compression (onnx/numpy packages not installed).")
+        return
+
+    model = onnx.load(model_path)
+    new_inits = []
+    deq_nodes = []
+
+    for init in model.graph.initializer:
+        arr = numpy_helper.to_array(init)
+        if init.data_type == TensorProto.FLOAT and arr.size >= 1024 and arr.ndim >= 2:
+            orig_name = init.name
+            q_name = orig_name + "_i8"
+            s_name = orig_name + "_scale"
+            zp_name = orig_name + "_zp"
+            deq_out = orig_name + "_deq"
+
+            flat = arr.reshape(arr.shape[0], -1)
+            max_abs = np.maximum(np.max(np.abs(flat), axis=1), 1e-8).astype(np.float32)
+            scale = (max_abs / 127.0).astype(np.float32)
+            scale_view = scale.reshape((arr.shape[0],) + (1,) * (arr.ndim - 1))
+            q = np.clip(np.round(arr / scale_view), -127, 127).astype(np.int8)
+            zp = np.zeros((arr.shape[0],), dtype=np.int8)
+
+            for node in model.graph.node:
+                for idx, inp in enumerate(node.input):
+                    if inp == orig_name:
+                        node.input[idx] = deq_out
+
+            new_inits.append(numpy_helper.from_array(q, name=q_name))
+            new_inits.append(numpy_helper.from_array(scale, name=s_name))
+            new_inits.append(numpy_helper.from_array(zp, name=zp_name))
+            deq_nodes.append(
+                helper.make_node("DequantizeLinear", [q_name, s_name, zp_name], [deq_out], axis=0)
+            )
+        else:
+            new_inits.append(init)
+
+    if not deq_nodes:
+        return
+
+    del model.graph.initializer[:]
+    model.graph.initializer.extend(new_inits)
+    for idx, node in enumerate(deq_nodes):
+        model.graph.node.insert(idx, node)
+
+    before_mb = os.path.getsize(model_path) / (1024 * 1024)
+    tmp_path = model_path + ".tmp"
+    onnx.save(model, tmp_path)
+    os.replace(tmp_path, model_path)
+    after_mb = os.path.getsize(model_path) / (1024 * 1024)
+    print(f"  [OPTIMIZE] tts_ja INT8 per-channel compression: {before_mb:.2f} MB -> {after_mb:.2f} MB")
 
 
 def main():
     base_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
     target_models_dir = os.path.join(base_dir, TARGET_REL_DIR)
     print("=" * 60)
-    print("EdgeTranslator AI Pack Model Downloader")
+    print("EdgeTranslator AI Pack Model Downloader & Optimizer")
     print(f"Target Directory: {target_models_dir}")
     print("=" * 60)
+
+    _migrate_legacy_filenames(target_models_dir)
+    cleanup_unused_files(target_models_dir)
 
     total_models = len(MODELS)
     for idx, item in enumerate(MODELS, 1):
@@ -245,11 +346,16 @@ def main():
         print(f"[{idx}/{total_models}] {item['desc']}...")
         download_file(item["url"], dest_path, item["desc"])
 
-    print("[+] Checking espeak-ng-data for English Piper TTS...")
-    ensure_espeak_ng_data(target_models_dir)
+    print("[+] Optimizing ONNX models for mobile footprint...")
+    deduplicate_en_ja_shared_weight(
+        os.path.join(target_models_dir, "nmt_en_ja", "decoder_model_quantized.onnx")
+    )
+    compress_vits_weights_int8(
+        os.path.join(target_models_dir, "tts_ja", "model.onnx")
+    )
 
     print("=" * 60)
-    print("All AI pack models successfully downloaded and verified!")
+    print("All AI pack models successfully prepared and optimized!")
     print("=" * 60)
 
 

@@ -53,9 +53,43 @@ class AppStrings {
   String get stopLabel => isJa ? '停止' : 'Stop';
   String get recentPhrasesTitle => isJa ? '最近の翻訳' : 'RECENT PHRASES';
   String get todayLabel => isJa ? '今日' : 'Today';
+  String get yesterdayLabel => isJa ? '昨日' : 'Yesterday';
+  String dayPhraseCount(int count) =>
+      isJa ? '$count件' : (count == 1 ? '1 phrase' : '$count phrases');
+
+  String formatHistoryDate(DateTime date, [DateTime? now]) {
+    final localDate = date.toLocal();
+    final localNow = (now ?? DateTime.now()).toLocal();
+    final targetDay = DateTime(localDate.year, localDate.month, localDate.day);
+    final today = DateTime(localNow.year, localNow.month, localNow.day);
+    final yesterday = DateTime(localNow.year, localNow.month, localNow.day - 1);
+
+    if (targetDay == today) return todayLabel;
+    if (targetDay == yesterday) return yesterdayLabel;
+    if (isJa) {
+      return '${targetDay.year}年${targetDay.month}月${targetDay.day}日';
+    }
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    return '${months[targetDay.month - 1]} ${targetDay.day}, ${targetDay.year}';
+  }
+
   String get replayTooltip => isJa ? '音声を再生' : 'Replay audio';
   String get typeButton => isJa ? '入力' : 'Type';
   String get hideInputTooltip => isJa ? '入力欄を閉じる' : 'Hide text input';
+  String get enterSendTooltip => isJa ? '送信' : 'Enter';
   String composerHint(TranslationLanguage active) {
     if (isJa) {
       return active == TranslationLanguage.english
@@ -115,8 +149,8 @@ class AppStrings {
   String get clearDialogTitle =>
       isJa ? '履歴をすべて削除しますか？' : 'Clear Conversation?';
   String get clearDialogMessage => isJa
-      ? '現在のセッションで翻訳したすべての履歴が削除されます。'
-      : 'This will remove all translated messages from your current session.';
+      ? '保存されているすべての翻訳履歴を端末から削除します。'
+      : 'This will permanently remove all saved translation history from this device.';
   String get dialogCancel => isJa ? 'キャンセル' : 'Cancel';
   String get dialogConfirmClear => isJa ? '削除する' : 'Clear All';
 
@@ -152,7 +186,7 @@ class AppStrings {
   String savedPhrasesTitle(int count) =>
       isJa ? '保存された履歴 ($count件)' : 'Saved Phrases ($count)';
   String get savedPhrasesSubtitle => isJa
-      ? 'このセッション中のメモリにのみ一時保存されます。'
-      : 'Stored only in memory for this session.';
+      ? '端末内に日付別で自動保存されます。'
+      : 'Saved automatically on this device by date.';
   String get clearAllButton => isJa ? 'すべて削除' : 'Clear All';
 }

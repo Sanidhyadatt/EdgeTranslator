@@ -13,6 +13,7 @@ import '../widgets/history_view.dart';
 import '../widgets/pure_console_view.dart';
 import '../widgets/pure_recording_view.dart';
 import '../widgets/settings_view.dart';
+import '../widgets/top_ad_banner.dart';
 import '../widgets/zen_bottom_nav.dart';
 import '../widgets/zen_fullscreen_modal.dart';
 import '../widgets/zen_header.dart';
@@ -221,6 +222,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   showDirectionPill: isRecordingScreen && _tabIndex == 0,
                   activeLanguage: pipelineState.activeLanguage,
                 ),
+                const TopAdBanner(),
                 Expanded(child: bodyContent),
               ],
             ),

@@ -9,7 +9,7 @@ class OfflineTranslationEngine {
     // Greetings & Courtesies
     'hello': 'こんにちは',
     'hi': 'こんにちは',
-    'hey': 'やあ',
+    'hey': 'こんにちは',
     'good morning': 'おはようございます',
     'good afternoon': 'こんにちは',
     'good evening': 'こんばんは',

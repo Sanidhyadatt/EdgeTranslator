@@ -36,4 +36,8 @@ class AppConstants {
   // Sherpa / ORT TTS Model Subdirectories (within local models directory)
   static const String ttsEnSubdir = 'tts_en';
   static const String ttsJaSubdir = 'tts_ja';
+
+  // Google AdMob Configuration
+  static const String admobAppId = 'ca-app-pub-2773632894504654~5802053529';
+  static const String admobBannerUnitId = 'ca-app-pub-2773632894504654/4448288453';
 }

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/services/history_storage_service.dart';
 import '../core/utils/app_logger.dart';
 import '../core/utils/language_detector.dart';
 import '../features/translation/data/datasources/model_loader.dart';
@@ -71,6 +72,7 @@ class TranslationPipelineNotifier extends Notifier<TranslationState> {
   bool _isFinishingVoiceSpeech = false;
   bool _isStartingVoiceListening = false;
   int _playbackRunId = 0;
+  int _historyEpoch = 0;
 
   @override
   TranslationState build() {
@@ -78,6 +80,11 @@ class TranslationPipelineNotifier extends Notifier<TranslationState> {
       _audioStreamSub?.cancel();
       _recordingTimer?.cancel();
     });
+
+    final historyStorage = ref.read(historyStorageServiceProvider);
+    if (historyStorage.isEnabled) {
+      unawaited(_restorePersistedHistory(historyStorage));
+    }
 
     // Pre-initialize offline models and extract AI pack assets on startup
     final skipTestWarmup = !kIsWeb && Platform.environment.containsKey('FLUTTER_TEST');
@@ -592,6 +599,7 @@ class TranslationPipelineNotifier extends Notifier<TranslationState> {
         messages: updatedMessages,
         clearInterim: true,
       );
+      unawaited(ref.read(historyStorageServiceProvider).saveMessages(updatedMessages));
 
       if (!kIsWeb &&
           !Platform.environment.containsKey('FLUTTER_TEST') &&
@@ -685,6 +693,7 @@ class TranslationPipelineNotifier extends Notifier<TranslationState> {
         messages: updatedMessages,
         clearInterim: true,
       );
+      unawaited(ref.read(historyStorageServiceProvider).saveMessages(updatedMessages));
 
       if (!kIsWeb &&
           !Platform.environment.containsKey('FLUTTER_TEST') &&
@@ -843,13 +852,39 @@ class TranslationPipelineNotifier extends Notifier<TranslationState> {
     );
   }
 
-  /// Clears the chat log.
+  /// Reloads saved conversation history from persistent storage.
+  Future<void> reloadHistory() {
+    return _restorePersistedHistory(ref.read(historyStorageServiceProvider));
+  }
+
+  Future<void> _restorePersistedHistory(
+    HistoryStorageService historyStorage,
+  ) async {
+    final epoch = _historyEpoch;
+    final persisted = await historyStorage.loadMessages();
+    if (!ref.mounted || epoch != _historyEpoch || persisted.isEmpty) {
+      return;
+    }
+
+    final mergedById = <String, ChatMessage>{
+      for (final msg in persisted) msg.id: msg,
+      for (final msg in state.messages) msg.id: msg,
+    };
+    final merged = mergedById.values.toList()
+      ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
+
+    state = state.copyWith(messages: merged);
+  }
+
+  /// Clears the chat log and deletes persisted history.
   void clearHistory() {
+    _historyEpoch++;
     state = state.copyWith(
       messages: const [],
       clearInterim: true,
       clearError: true,
     );
+    unawaited(ref.read(historyStorageServiceProvider).clear());
   }
 }
 

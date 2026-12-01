@@ -253,16 +253,29 @@ class ModelLoader {
         }
       }
     }
+    final obsoleteTtsEnDir = Directory(p.join(baseDir.path, 'tts_en'));
+    if (await obsoleteTtsEnDir.exists()) {
+      try {
+        await obsoleteTtsEnDir.delete(recursive: true);
+        AppLogger.info('ModelLoader', 'Removed unused English TTS directory: ${obsoleteTtsEnDir.path}');
+      } catch (_) {}
+    }
     for (final obsoleteRel in const [
       'tiny-encoder.int8.onnx',
       'tiny-decoder.int8.onnx',
       'tiny-tokens.txt',
+      'tts_ja/model (1).onnx',
+      'tts_ja/tokens (2).txt',
+      'nmt_en_ja/target.spm',
+      'nmt_en_ja/tokenizer_config.json',
+      'nmt_ja_en/target.spm',
+      'nmt_ja_en/tokenizer_config.json',
     ]) {
       final obsoleteFile = File(p.join(baseDir.path, obsoleteRel));
       if (await obsoleteFile.exists()) {
         try {
           await obsoleteFile.delete();
-          AppLogger.info('ModelLoader', 'Removed obsolete ASR weight: ${obsoleteFile.path}');
+          AppLogger.info('ModelLoader', 'Removed obsolete weight/asset: ${obsoleteFile.path}');
         } catch (_) {}
       }
     }
@@ -442,11 +455,12 @@ class ModelLoader {
   }
 
   bool _hasCoreWeightsOnDisk(Directory baseDir) {
+    final hasJaTts = File(p.join(baseDir.path, 'tts_ja/model.onnx')).existsSync() ||
+        File(p.join(baseDir.path, 'tts_ja/model (1).onnx')).existsSync();
     return File(p.join(baseDir.path, AppConstants.senseVoiceModelFile)).existsSync() &&
         File(p.join(baseDir.path, 'nmt_en_ja/encoder_model_quantized.onnx')).existsSync() &&
         File(p.join(baseDir.path, 'nmt_ja_en/encoder_model_quantized.onnx')).existsSync() &&
-        File(p.join(baseDir.path, 'tts_en/en_US-lessac-medium.onnx')).existsSync() &&
-        File(p.join(baseDir.path, 'tts_ja/model (1).onnx')).existsSync();
+        hasJaTts;
   }
 
   /// Explicitly extracts MarianMT NMT model assets (.onnx and .spm).
@@ -695,16 +709,16 @@ class ModelLoader {
     ]);
 
     final jaModel = _resolveCandidateFile(baseDir, [
-      'tts_ja/model (1).onnx',
       'tts_ja/model.onnx',
+      'tts_ja/model (1).onnx',
       'tts_ja/vits-melo-tts-jp.onnx',
       'vits-melo-tts-jp.onnx',
       'model.onnx',
       'tts/model.onnx',
     ]);
     final jaTokens = _resolveCandidateFile(baseDir, [
-      'tts_ja/tokens (2).txt',
       'tts_ja/tokens.txt',
+      'tts_ja/tokens (2).txt',
       'tokens.txt',
       'tts/tokens.txt',
     ]);
@@ -729,7 +743,7 @@ class ModelLoader {
     final jaTokensPath = p.normalize(p.absolute(jaTokens.path));
     final jaLexiconPath = jaLexicon.existsSync() ? p.normalize(p.absolute(jaLexicon.path)) : null;
 
-    for (final extractedPath in [enModelPath, enTokensPath, jaModelPath, jaTokensPath]) {
+    for (final extractedPath in [jaModelPath, jaTokensPath]) {
       if (!File(extractedPath).existsSync()) {
         throw Exception('CRITICAL FFI ERROR: Missing file at $extractedPath');
       }

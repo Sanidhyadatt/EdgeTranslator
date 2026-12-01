@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:edge_translator/main.dart';
 import 'package:edge_translator/features/translation/domain/models/chat_message.dart';
-import 'package:edge_translator/features/translation/presentation/widgets/japanese_cat_face.dart';
 import 'package:edge_translator/providers/chat_translation_provider.dart';
 import 'package:edge_translator/providers/service_providers.dart';
 import 'widget_test.dart';
@@ -117,15 +116,15 @@ void main() {
       expect(find.text('100% Offline'), findsNothing);
       expect(find.text('IKHO'), findsOneWidget);
 
-      // Direction pill & floating dock (single main mic + Japanese cat face)
+      // Direction pill, always-visible bottom text bar with Enter button & above-right Mic
       expect(find.text('English'), findsOneWidget);
       expect(find.text('Japanese'), findsWidgets);
-      expect(find.text('Type'), findsOneWidget);
+      expect(find.byType(TextField), findsOneWidget);
+      expect(find.byIcon(Icons.arrow_upward_rounded), findsOneWidget);
       expect(find.byIcon(Icons.mic_rounded), findsOneWidget);
-      expect(find.byType(JapaneseCatFace), findsOneWidget);
     });
 
-    testWidgets('typing English via Type dock translates into Hero card and shows actions', (WidgetTester tester) async {
+    testWidgets('typing English via bottom text bar translates without layout shift', (WidgetTester tester) async {
       final testService = TestTranslationService();
 
       await tester.pumpWidget(
@@ -140,16 +139,22 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
-      // Open Type composer
-      await tester.tap(find.text('Type'));
-      await tester.pump();
+      final initialTextBarRect = tester.getRect(find.byType(TextField));
+      final initialMicRect = tester.getRect(find.byIcon(Icons.mic_rounded));
 
       await tester.enterText(find.byType(TextField), 'Where is Shibuya?');
       await tester.pump();
+      expect(tester.getRect(find.byType(TextField)).top, closeTo(initialTextBarRect.top, 0.01));
+      expect(tester.getRect(find.byType(TextField)).height, closeTo(initialTextBarRect.height, 0.01));
+      expect(tester.getRect(find.byIcon(Icons.mic_rounded)), initialMicRect);
 
       await tester.tap(find.byIcon(Icons.arrow_upward_rounded));
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
+
+      // Zero layout shift after submission
+      expect(tester.getRect(find.byType(TextField)), initialTextBarRect);
+      expect(tester.getRect(find.byIcon(Icons.mic_rounded)), initialMicRect);
 
       // Hero Stage displays original and translated text + localized action buttons
       expect(find.text('Where is Shibuya?'), findsWidgets);
@@ -175,9 +180,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
-      // First send an English sentence
-      await tester.tap(find.text('Type'));
-      await tester.pump();
+      // First send an English sentence via always-visible bottom text bar
       await tester.enterText(find.byType(TextField), 'Where is Shibuya?');
       await tester.pump();
       await tester.tap(find.byIcon(Icons.arrow_upward_rounded));
@@ -189,8 +192,6 @@ void main() {
       await tester.pump();
 
       // Send Japanese text
-      await tester.tap(find.text('Type'));
-      await tester.pump();
       await tester.enterText(find.byType(TextField), 'こんにちは');
       await tester.pump();
       await tester.tap(find.byIcon(Icons.arrow_upward_rounded));

@@ -4,7 +4,6 @@ import 'package:flutter/services.dart';
 import '../../../../core/l10n/app_strings.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../domain/models/chat_message.dart';
-import 'japanese_cat_face.dart';
 
 /// Pure Console translation workspace matching Stitch's Sumi & Washi editorial layout.
 class PureConsoleView extends StatefulWidget {
@@ -52,7 +51,6 @@ class PureConsoleView extends StatefulWidget {
 class _PureConsoleViewState extends State<PureConsoleView> {
   final TextEditingController _textController = TextEditingController();
   final FocusNode _focusNode = FocusNode();
-  bool _isComposerOpen = false;
   bool _hasText = false;
   bool _justCopied = false;
 
@@ -74,26 +72,12 @@ class _PureConsoleViewState extends State<PureConsoleView> {
     super.dispose();
   }
 
-  void _toggleComposer() {
-    setState(() {
-      _isComposerOpen = !_isComposerOpen;
-    });
-    if (_isComposerOpen) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _focusNode.requestFocus();
-      });
-    } else {
-      _focusNode.unfocus();
-    }
-  }
-
   void _submitText() {
     final text = _textController.text.trim();
     if (text.isEmpty || widget.isBusy) return;
     widget.onSendText(text);
     _textController.clear();
     _focusNode.unfocus();
-    setState(() => _isComposerOpen = false);
   }
 
   void _copyTranslation(String text) {
@@ -191,7 +175,7 @@ class _PureConsoleViewState extends State<PureConsoleView> {
                             ),
                           ),
                           Text(
-                            s.todayLabel,
+                            s.formatHistoryDate(recentMessages.first.timestamp),
                             style: AppTheme.sansStyle(
                               fontSize: 11,
                               color: AppTheme.sumiMuted.withValues(alpha: 0.65),
@@ -220,27 +204,26 @@ class _PureConsoleViewState extends State<PureConsoleView> {
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (_isComposerOpen) ...[
-                    _InlineComposer(
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: _FloatingMicButton(
                       strings: s,
-                      controller: _textController,
-                      focusNode: _focusNode,
                       activeLanguage: widget.activeLanguage,
-                      hasText: _hasText,
                       isBusy: widget.isBusy,
-                      onSubmit: _submitText,
-                      onClose: _toggleComposer,
+                      onTap: widget.onStartMic,
                     ),
-                    const SizedBox(height: 10),
-                  ],
-                  _FloatingDock(
+                  ),
+                  const SizedBox(height: 8),
+                  _BottomTextBar(
                     strings: s,
+                    controller: _textController,
+                    focusNode: _focusNode,
                     activeLanguage: widget.activeLanguage,
-                    isComposerOpen: _isComposerOpen,
+                    hasText: _hasText,
                     isBusy: widget.isBusy,
-                    onTypeTap: _toggleComposer,
-                    onMicTap: widget.onStartMic,
+                    onSubmit: _submitText,
                   ),
                 ],
               ),
@@ -779,7 +762,49 @@ class _RecentPhraseRow extends StatelessWidget {
   }
 }
 
-class _InlineComposer extends StatelessWidget {
+class _FloatingMicButton extends StatelessWidget {
+  final AppStrings strings;
+  final TranslationLanguage activeLanguage;
+  final bool isBusy;
+  final VoidCallback onTap;
+
+  const _FloatingMicButton({
+    required this.strings,
+    required this.activeLanguage,
+    required this.isBusy,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: strings.speakTooltip(activeLanguage),
+      child: Material(
+        color: isBusy
+            ? AppTheme.cinnabar.withValues(alpha: 0.45)
+            : AppTheme.cinnabar,
+        shape: const CircleBorder(),
+        elevation: isBusy ? 0 : 4,
+        shadowColor: AppTheme.cinnabar.withValues(alpha: 0.4),
+        child: InkWell(
+          onTap: isBusy ? null : onTap,
+          customBorder: const CircleBorder(),
+          child: const SizedBox(
+            width: 48,
+            height: 48,
+            child: Icon(
+              Icons.mic_rounded,
+              size: 24,
+              color: Colors.white,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BottomTextBar extends StatelessWidget {
   final AppStrings strings;
   final TextEditingController controller;
   final FocusNode focusNode;
@@ -787,9 +812,8 @@ class _InlineComposer extends StatelessWidget {
   final bool hasText;
   final bool isBusy;
   final VoidCallback onSubmit;
-  final VoidCallback onClose;
 
-  const _InlineComposer({
+  const _BottomTextBar({
     required this.strings,
     required this.controller,
     required this.focusNode,
@@ -797,206 +821,90 @@ class _InlineComposer extends StatelessWidget {
     required this.hasText,
     required this.isBusy,
     required this.onSubmit,
-    required this.onClose,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: BoxDecoration(
-        color: AppTheme.washiCard.withValues(alpha: 0.96),
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: AppTheme.lineSubtle),
-        boxShadow: [
-          BoxShadow(
-            color: AppTheme.sumi.withValues(alpha: 0.06),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          IconButton(
-            onPressed: onClose,
-            tooltip: strings.hideInputTooltip,
-            icon: const Icon(
-              Icons.keyboard_hide_rounded,
-              size: 19,
-              color: AppTheme.sumiMuted,
+    return SizedBox(
+      height: 50,
+      child: Container(
+        decoration: BoxDecoration(
+          color: AppTheme.washiCard.withValues(alpha: 0.96),
+          borderRadius: BorderRadius.circular(25),
+          border: Border.all(color: AppTheme.lineSubtle),
+          boxShadow: [
+            BoxShadow(
+              color: AppTheme.sumi.withValues(alpha: 0.08),
+              blurRadius: 18,
+              offset: const Offset(0, 4),
             ),
-            visualDensity: VisualDensity.compact,
-          ),
-          Expanded(
-            child: TextField(
-              controller: controller,
-              focusNode: focusNode,
-              enabled: !isBusy,
-              textInputAction: TextInputAction.send,
-              onSubmitted: (_) => onSubmit(),
-              style: AppTheme.sansStyle(fontSize: 14, color: AppTheme.sumi),
-              decoration: InputDecoration(
-                hintText: strings.composerHint(activeLanguage),
-                hintStyle: AppTheme.sansStyle(
-                  fontSize: 13,
-                  color: AppTheme.sumiMuted.withValues(alpha: 0.75),
-                ),
-                border: InputBorder.none,
-                isDense: true,
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 6,
-                  vertical: 10,
+          ],
+        ),
+        child: Row(
+          children: [
+            const SizedBox(width: 16),
+            Expanded(
+              child: TextField(
+                controller: controller,
+                focusNode: focusNode,
+                enabled: !isBusy,
+                maxLines: 1,
+                textInputAction: TextInputAction.send,
+                onSubmitted: (_) => onSubmit(),
+                style: AppTheme.sansStyle(fontSize: 14, color: AppTheme.sumi),
+                decoration: InputDecoration(
+                  hintText: strings.composerHint(activeLanguage),
+                  hintStyle: AppTheme.sansStyle(
+                    fontSize: 13,
+                    color: AppTheme.sumiMuted.withValues(alpha: 0.75),
+                  ),
+                  border: InputBorder.none,
+                  isDense: true,
+                  contentPadding: EdgeInsets.zero,
                 ),
               ),
             ),
-          ),
-          if (hasText && !isBusy)
-            IconButton(
-              onPressed: () => controller.clear(),
-              icon: const Icon(Icons.close_rounded, size: 16),
-              color: AppTheme.sumiMuted,
-              visualDensity: VisualDensity.compact,
-            ),
-          const SizedBox(width: 4),
-          InkWell(
-            onTap: (hasText && !isBusy) ? onSubmit : null,
-            borderRadius: BorderRadius.circular(20),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 160),
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: (hasText && !isBusy)
-                    ? AppTheme.cinnabar
-                    : AppTheme.washiSubtle,
+            if (hasText && !isBusy)
+              SizedBox(
+                width: 30,
+                height: 30,
+                child: IconButton(
+                  padding: EdgeInsets.zero,
+                  onPressed: controller.clear,
+                  icon: const Icon(Icons.close_rounded, size: 16),
+                  color: AppTheme.sumiMuted,
+                ),
               ),
-              child: Icon(
-                Icons.arrow_upward_rounded,
-                size: 18,
-                color: (hasText && !isBusy) ? Colors.white : AppTheme.sumiMuted,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _FloatingDock extends StatelessWidget {
-  final AppStrings strings;
-  final TranslationLanguage activeLanguage;
-  final bool isComposerOpen;
-  final bool isBusy;
-  final VoidCallback onTypeTap;
-  final VoidCallback onMicTap;
-
-  const _FloatingDock({
-    required this.strings,
-    required this.activeLanguage,
-    required this.isComposerOpen,
-    required this.isBusy,
-    required this.onTypeTap,
-    required this.onMicTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      heightFactor: 1.0,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 320),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-          decoration: BoxDecoration(
-            color: AppTheme.washiCard.withValues(alpha: 0.96),
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: AppTheme.lineSubtle),
-            boxShadow: [
-              BoxShadow(
-                color: AppTheme.sumi.withValues(alpha: 0.08),
-                blurRadius: 24,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: InkWell(
-                    onTap: onTypeTap,
-                    borderRadius: BorderRadius.circular(20),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 6,
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.keyboard_rounded,
-                            size: 20,
-                            color: isComposerOpen
-                                ? AppTheme.cinnabar
-                                : AppTheme.sumiMuted,
-                          ),
-                          const SizedBox(width: 5),
-                          Text(
-                            strings.typeButton,
-                            style: AppTheme.sansStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500,
-                              color: isComposerOpen
-                                  ? AppTheme.cinnabar
-                                  : AppTheme.sumiMuted,
-                            ),
-                          ),
-                        ],
-                      ),
+            const SizedBox(width: 6),
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: Tooltip(
+                message: strings.enterSendTooltip,
+                child: InkWell(
+                  onTap: (hasText && !isBusy) ? onSubmit : null,
+                  customBorder: const CircleBorder(),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 160),
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: (hasText && !isBusy)
+                          ? AppTheme.cinnabar
+                          : AppTheme.washiSubtle,
+                    ),
+                    child: Icon(
+                      Icons.arrow_upward_rounded,
+                      size: 19,
+                      color: (hasText && !isBusy)
+                          ? Colors.white
+                          : AppTheme.sumiMuted,
                     ),
                   ),
                 ),
               ),
-              Tooltip(
-                message: strings.speakTooltip(activeLanguage),
-                child: Material(
-                  color: isBusy
-                      ? AppTheme.cinnabar.withValues(alpha: 0.45)
-                      : AppTheme.cinnabar,
-                  shape: const CircleBorder(),
-                  elevation: isBusy ? 0 : 3,
-                  shadowColor: AppTheme.cinnabar.withValues(alpha: 0.4),
-                  child: InkWell(
-                    onTap: isBusy ? null : onMicTap,
-                    customBorder: const CircleBorder(),
-                    child: const SizedBox(
-                      width: 48,
-                      height: 48,
-                      child: Icon(
-                        Icons.mic_rounded,
-                        size: 24,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Expanded(
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  child: JapaneseCatFace(
-                    size: 36,
-                    tooltip: strings.isJa ? '招き猫' : 'Maneki-neko',
-                  ),
-                ),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

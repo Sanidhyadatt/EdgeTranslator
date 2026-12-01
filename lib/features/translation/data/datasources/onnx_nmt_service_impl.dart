@@ -198,6 +198,14 @@ class OnnxNmtServiceImpl implements NmtService {
     if (clean.isEmpty) return '';
 
     final isEnToJa = sourceLang.toLowerCase().startsWith('en');
+    if (isEnToJa) {
+      final formalGreeting = _formalEnToJaGreetingOverride(clean);
+      if (formalGreeting != null) {
+        AppLogger.info('OnnxNmtService', 'EN->JA formal greeting: "$clean" -> "$formalGreeting"');
+        return formalGreeting;
+      }
+    }
+
     final hasSpec = isEnToJa ? _hasEnJaSpec : _hasJaEnSpec;
     final worker = _worker;
     if (!hasSpec || worker == null || worker.isClosed) {
@@ -221,18 +229,78 @@ class OnnxNmtServiceImpl implements NmtService {
       }) as String?;
 
       if (result != null && _isValidTranslation(result)) {
+        final finalResult = isEnToJa ? _formalizeJapaneseOutput(result) : result;
         if (_translationCache.length >= _maxCacheEntries) {
           _translationCache.remove(_translationCache.keys.first);
         }
-        _translationCache[cacheKey] = result;
-        AppLogger.info('OnnxNmtService', '${isEnToJa ? 'EN->JA' : 'JA->EN'} on-device: "$clean" -> "$result"');
-        return result;
+        _translationCache[cacheKey] = finalResult;
+        AppLogger.info('OnnxNmtService', '${isEnToJa ? 'EN->JA' : 'JA->EN'} on-device: "$clean" -> "$finalResult"');
+        return finalResult;
       }
       AppLogger.warning('OnnxNmtService', 'Degenerate ONNX output ("${result ?? ''}").');
     } catch (err, st) {
       AppLogger.error('OnnxNmtService', 'ONNX runtime inference exception', err, st);
     }
     return '';
+  }
+
+  static String? _formalEnToJaGreetingOverride(String input) {
+    final trimmed = input.trim();
+    final hasExclamation = trimmed.endsWith('!');
+    final normalized = trimmed
+        .toLowerCase()
+        .replaceAll(RegExp(r'[.!?,。！？]+$'), '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+
+    const exactFormalMap = <String, String>{
+      'hello': 'こんにちは',
+      'hello there': 'こんにちは',
+      'hi': 'こんにちは',
+      'hi there': 'こんにちは',
+      'hey': 'こんにちは',
+      'hey there': 'こんにちは',
+      'good morning': 'おはようございます',
+      'good afternoon': 'こんにちは',
+      'good evening': 'こんばんは',
+      'good night': 'おやすみなさい',
+      'nice to meet you': 'はじめまして',
+      'how are you': 'お元気ですか？',
+      'how are you doing': 'お元気ですか？',
+      'thank you': 'ありがとうございます',
+      'thanks': 'ありがとうございます',
+      'thank you very much': 'どうもありがとうございます',
+      'thanks a lot': 'どうもありがとうございます',
+      'you are welcome': 'どういたしまして',
+      "you're welcome": 'どういたしまして',
+      'sorry': 'すみません',
+      'i am sorry': '申し訳ございません',
+      "i'm sorry": '申し訳ございません',
+      'excuse me': 'すみません',
+      'goodbye': 'さようなら',
+      'bye': 'さようなら',
+      'bye bye': 'さようなら',
+      'see you': 'また後でお会いしましょう',
+      'see you later': 'また後でお会いしましょう',
+    };
+
+    final mapped = exactFormalMap[normalized];
+    if (mapped == null) return null;
+    if (hasExclamation && !mapped.endsWith('？') && !mapped.endsWith('！')) {
+      return '$mapped！';
+    }
+    return mapped;
+  }
+
+  static String _formalizeJapaneseOutput(String output) {
+    final trimmed = output.trim();
+    if (RegExp(r'^(?:やあ|やぁ|よお|ハロー)[!！。.\s]*$').hasMatch(trimmed)) {
+      return 'こんにちは';
+    }
+    return trimmed.replaceFirst(
+      RegExp(r'^(?:やあ|やぁ|よお|ハロー)[、,!！\s]+'),
+      'こんにちは、',
+    );
   }
 
   @override

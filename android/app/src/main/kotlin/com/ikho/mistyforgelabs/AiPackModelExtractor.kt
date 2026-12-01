@@ -25,12 +25,18 @@ class AiPackModelExtractor(private val context: Context) {
         private const val STAMP_FILE_NAME = ".ai_pack_stamp"
         private const val BUFFER_SIZE = 64 * 1024
         private const val SAFETY_MARGIN_BYTES = 24L * 1024L * 1024L
-        private const val EXPECTED_PACK_BYTES_FALLBACK = 860_000_000L
+        private const val EXPECTED_PACK_BYTES_FALLBACK = 480_000_000L
 
         private val OBSOLETE_RELATIVE_FILES = listOf(
             "tiny-encoder.int8.onnx",
             "tiny-decoder.int8.onnx",
             "tiny-tokens.txt",
+            "tts_ja/model (1).onnx",
+            "tts_ja/tokens (2).txt",
+            "nmt_en_ja/target.spm",
+            "nmt_en_ja/tokenizer_config.json",
+            "nmt_ja_en/target.spm",
+            "nmt_ja_en/tokenizer_config.json",
         )
     }
 
@@ -328,6 +334,10 @@ class AiPackModelExtractor(private val context: Context) {
                     child.delete()
                 }
             }
+        }
+        val obsoleteTtsEnDir = File(baseDir, "tts_en")
+        if (obsoleteTtsEnDir.exists()) {
+            obsoleteTtsEnDir.deleteRecursively()
         }
         for (rel in OBSOLETE_RELATIVE_FILES) {
             val f = File(baseDir, rel)

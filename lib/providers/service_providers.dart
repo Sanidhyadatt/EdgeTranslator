@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:record/record.dart';
 
 import '../core/services/audio_service.dart';
+import '../core/services/history_storage_service.dart';
 import '../core/services/speech_recognition_service.dart';
 import '../core/services/tts_player_service.dart';
 import '../features/translation/data/datasources/mlkit_nmt_service_impl.dart';
@@ -15,6 +16,11 @@ import '../features/translation/domain/services/nmt_service.dart';
 import '../features/translation/domain/services/tts_service.dart';
 import '../core/services/translation_service.dart';
 export '../core/services/translation_service.dart';
+
+/// Provider for persistent local conversation history storage.
+final historyStorageServiceProvider = Provider<HistoryStorageService>((ref) {
+  return HistoryStorageService();
+});
 
 /// Provider for universal Text-to-Speech audio readout across all platforms.
 final ttsPlayerServiceProvider = Provider<TtsPlayerService>((ref) {

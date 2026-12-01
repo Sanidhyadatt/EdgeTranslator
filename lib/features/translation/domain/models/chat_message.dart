@@ -77,6 +77,45 @@ class ChatMessage {
     this.isPlaying = false,
   });
 
+  bool get isPending =>
+      translatedText.trim().isEmpty || translatedText == 'Translating...';
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'sourceLang': sourceLang.code,
+      'targetLang': targetLang.code,
+      'originalText': originalText,
+      'translatedText': translatedText,
+      'timestamp': timestamp.toIso8601String(),
+    };
+  }
+
+  factory ChatMessage.fromJson(Map<String, dynamic> json) {
+    final srcCode = (json['sourceLang'] as String? ?? 'EN').toUpperCase();
+    final dstCode = (json['targetLang'] as String? ?? 'JA').toUpperCase();
+    final sourceLang = srcCode == 'JA'
+        ? TranslationLanguage.japanese
+        : TranslationLanguage.english;
+    final targetLang = dstCode == 'EN'
+        ? TranslationLanguage.english
+        : (dstCode == 'JA'
+            ? TranslationLanguage.japanese
+            : sourceLang.opposite);
+
+    return ChatMessage(
+      id: json['id'] as String? ??
+          DateTime.now().millisecondsSinceEpoch.toString(),
+      sourceLang: sourceLang,
+      targetLang: targetLang,
+      originalText: json['originalText'] as String? ?? '',
+      translatedText: json['translatedText'] as String? ?? '',
+      timestamp: DateTime.tryParse(json['timestamp'] as String? ?? '')
+              ?.toLocal() ??
+          DateTime.now(),
+    );
+  }
+
   ChatMessage copyWith({
     String? id,
     TranslationLanguage? sourceLang,

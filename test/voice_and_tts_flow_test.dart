@@ -357,17 +357,13 @@ void main() {
     );
     await tester.pump();
 
-    // Generate two translations (one EN->JA, one JA->EN)
-    await tester.tap(find.text('Type'));
-    await tester.pump();
+    // Generate two translations (one EN->JA, one JA->EN) via always-visible bottom text bar
     await tester.enterText(find.byType(TextField), 'Where is Shibuya station?');
     await tester.pump();
     await tester.tap(find.byIcon(Icons.arrow_upward_rounded));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
 
-    await tester.tap(find.text('Type'));
-    await tester.pump();
     await tester.enterText(find.byType(TextField), '渋谷駅はどこですか。');
     await tester.pump();
     await tester.tap(find.byIcon(Icons.arrow_upward_rounded));
@@ -386,7 +382,7 @@ void main() {
     // Tapping a phrase promotes it to Hero in Translate
     await tester.tap(find.text('Where is Shibuya station?').last);
     await tester.pump();
-    expect(find.text('Type'), findsOneWidget);
+    expect(find.byType(TextField), findsOneWidget);
     expect(find.text('EN → JA'), findsOneWidget);
 
     // Switch to Settings -> test EN voice, test JA voice, toggle auto-detect

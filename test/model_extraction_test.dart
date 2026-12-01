@@ -85,10 +85,9 @@ void main() {
       final enJaDec = File(p.join(packRoot, 'nmt_en_ja', 'decoder_model_quantized.onnx'));
       final jaEnEnc = File(p.join(packRoot, 'nmt_ja_en', 'encoder_model_quantized.onnx'));
       final jaEnDec = File(p.join(packRoot, 'nmt_ja_en', 'decoder_model_quantized.onnx'));
-      final enTts = File(p.join(packRoot, 'tts_en', 'en_US-lessac-medium.onnx'));
-      final espeakDict = File(p.join(packRoot, 'tts_en', 'espeak-ng-data', 'en_dict'));
-      final jaTts = File(p.join(packRoot, 'tts_ja', 'model (1).onnx'));
-      final jaTokens = File(p.join(packRoot, 'tts_ja', 'tokens (2).txt'));
+      final jaTts = File(p.join(packRoot, 'tts_ja', 'model.onnx'));
+      final jaTokens = File(p.join(packRoot, 'tts_ja', 'tokens.txt'));
+      final unusedEnTtsDir = Directory(p.join(packRoot, 'tts_en'));
 
       for (final file in [
         svModel,
@@ -98,16 +97,16 @@ void main() {
         enJaDec,
         jaEnEnc,
         jaEnDec,
-        enTts,
-        espeakDict,
         jaTts,
         jaTokens,
       ]) {
         expect(file.existsSync(), isTrue, reason: 'Expected model file missing: ${file.path}');
       }
+      expect(unusedEnTtsDir.existsSync(), isFalse, reason: 'Unused tts_en should be removed to save ~82 MB');
       expect(svModel.lengthSync(), greaterThan(200 * 1024 * 1024));
       expect(svTokens.lengthSync(), greaterThan(200 * 1024));
-      expect(espeakDict.lengthSync(), greaterThan(100 * 1024));
+      expect(enJaDec.lengthSync(), lessThan(45 * 1024 * 1024));
+      expect(jaTts.lengthSync(), lessThan(50 * 1024 * 1024));
     });
 
     test('Android MethodChannel ModelLoader delegates extraction and handles AI_PACK_MISSING / INSUFFICIENT_STORAGE', () async {
@@ -179,14 +178,13 @@ void main() {
       final extractedFiles = await loader.extractModelAssets(overwrite: true);
       expect(extractedFiles, isNotEmpty);
 
-      // Verify SenseVoice & English espeak-ng-data exist in modelsDirectory
+      // Verify SenseVoice exists in modelsDirectory and unused tts_en is absent
       final expectedSvModel = File(p.join(targetDir.path, 'asr', 'sense-voice.int8.onnx'));
       final expectedSvTokens = File(p.join(targetDir.path, 'asr', 'sense-voice-tokens.txt'));
-      final expectedEspeakDict = File(p.join(targetDir.path, 'tts_en', 'espeak-ng-data', 'en_dict'));
 
       expect(await expectedSvModel.exists(), isTrue, reason: 'SenseVoice model must exist at ${expectedSvModel.path}');
       expect(await expectedSvTokens.exists(), isTrue, reason: 'SenseVoice tokens must exist at ${expectedSvTokens.path}');
-      expect(await expectedEspeakDict.exists(), isTrue, reason: 'English espeak-ng-data must exist at ${expectedEspeakDict.path}');
+      expect(await Directory(p.join(targetDir.path, 'tts_en')).exists(), isFalse);
 
       expect(await expectedSvModel.length(), greaterThan(200 * 1024 * 1024));
       expect(await expectedSvTokens.length(), greaterThan(200 * 1024));
@@ -198,8 +196,7 @@ void main() {
       expect(asrPaths.senseVoiceTokensPath, expectedSvTokens.path);
 
       final ttsPaths = await loader.getTtsModelPaths();
-      expect(ttsPaths.en.dataDir, isNotNull);
-      expect(Directory(ttsPaths.en.dataDir!).existsSync(), isTrue);
+      expect(ttsPaths.ja.areWeightsAvailable, isTrue);
 
       // Verify SherpaAsrServiceImpl initializes without file-not-found errors
       final asrService = SherpaAsrServiceImpl(modelLoader: loader);
@@ -241,6 +238,15 @@ void main() {
       final enResult = await nmtService.translate('Where is Shibuya station?', sourceLang: 'en', targetLang: 'ja');
       expect(enResult, contains('渋谷'));
 
+      final helloResult = await nmtService.translate('Hello', sourceLang: 'en', targetLang: 'ja');
+      expect(helloResult, 'こんにちは');
+
+      final helloExclResult = await nmtService.translate('Hello!', sourceLang: 'en', targetLang: 'ja');
+      expect(helloExclResult, 'こんにちは！');
+
+      final thanksResult = await nmtService.translate('Thank you', sourceLang: 'en', targetLang: 'ja');
+      expect(thanksResult, 'ありがとうございます');
+
       final jaResult = await nmtService.translate('こんにちは', sourceLang: 'ja', targetLang: 'en');
       expect(jaResult.toLowerCase(), contains('hello'));
 
@@ -256,10 +262,10 @@ void main() {
       expect(extractedFiles, isNotEmpty);
 
       final ttsPaths = await loader.getTtsModelPaths();
-      expect(ttsPaths.en.modelPath, contains('tts_en'));
-      expect(ttsPaths.en.tokensPath, contains('tts_en'));
       expect(ttsPaths.ja.modelPath, contains('tts_ja'));
       expect(ttsPaths.ja.tokensPath, contains('tts_ja'));
+      expect(File(ttsPaths.ja.modelPath).existsSync(), isTrue);
+      expect(File(ttsPaths.ja.tokensPath).existsSync(), isTrue);
 
       final ttsService = SherpaTtsServiceImpl(modelLoader: loader);
       await ttsService.initialize();
@@ -268,6 +274,7 @@ void main() {
       expect(jaAudioPath, isNotEmpty);
       expect(File(jaAudioPath).existsSync(), isTrue);
 
+      // English falls back gracefully when tts_en offline pack is not bundled (OS TTS handles EN)
       final enAudioPath = await ttsService.synthesize('Hello!', language: 'en');
       expect(enAudioPath, isNotEmpty);
       expect(File(enAudioPath).existsSync(), isTrue);

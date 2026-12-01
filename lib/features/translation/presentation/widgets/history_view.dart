@@ -7,6 +7,26 @@ import '../../domain/models/chat_message.dart';
 
 enum _HistoryFilter { all, enToJa, jaToEn }
 
+sealed class _HistoryListItem {
+  const _HistoryListItem();
+}
+
+class _DateHeaderItem extends _HistoryListItem {
+  final String label;
+  final int count;
+
+  const _DateHeaderItem({
+    required this.label,
+    required this.count,
+  });
+}
+
+class _MessageCardItem extends _HistoryListItem {
+  final ChatMessage message;
+
+  const _MessageCardItem(this.message);
+}
+
 /// Functional History view obeying the active UI instruction language mode.
 class HistoryView extends StatefulWidget {
   final AppStrings strings;
@@ -47,11 +67,40 @@ class _HistoryViewState extends State<HistoryView> {
     return '$hh:$mm';
   }
 
+  List<_HistoryListItem> _buildDateGroupedItems(
+    List<ChatMessage> sortedDesc,
+    AppStrings strings,
+  ) {
+    final buckets = <DateTime, List<ChatMessage>>{};
+    for (final msg in sortedDesc) {
+      final local = msg.timestamp.toLocal();
+      final dayKey = DateTime(local.year, local.month, local.day);
+      buckets.putIfAbsent(dayKey, () => <ChatMessage>[]).add(msg);
+    }
+
+    final sortedDays = buckets.keys.toList()..sort((a, b) => b.compareTo(a));
+    final items = <_HistoryListItem>[];
+    for (final day in sortedDays) {
+      final dayMessages = buckets[day]!;
+      items.add(
+        _DateHeaderItem(
+          label: strings.formatHistoryDate(day),
+          count: dayMessages.length,
+        ),
+      );
+      for (final msg in dayMessages) {
+        items.add(_MessageCardItem(msg));
+      }
+    }
+    return items;
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = widget.strings;
     final normalizedQuery = _query.trim().toLowerCase();
-    final filtered = widget.messages.reversed.where((msg) {
+    final filtered = widget.messages.where((msg) {
+      if (msg.isPending) return false;
       if (_filter == _HistoryFilter.enToJa &&
           msg.sourceLang != TranslationLanguage.english) {
         return false;
@@ -65,7 +114,10 @@ class _HistoryViewState extends State<HistoryView> {
             msg.translatedText.toLowerCase().contains(normalizedQuery);
       }
       return true;
-    }).toList();
+    }).toList()
+      ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+
+    final displayItems = _buildDateGroupedItems(filtered, s);
 
     return Align(
       alignment: Alignment.topCenter,
@@ -190,166 +242,176 @@ class _HistoryViewState extends State<HistoryView> {
             ),
             const Divider(height: 1, color: AppTheme.lineSubtle),
             Expanded(
-              child: filtered.isEmpty
+              child: displayItems.isEmpty
                   ? _buildEmptyState(s)
-                  : ListView.separated(
+                  : ListView.builder(
                       padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
                       physics: const BouncingScrollPhysics(),
-                      itemCount: filtered.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 12),
+                      itemCount: displayItems.length,
                       itemBuilder: (context, index) {
-                        final msg = filtered[index];
+                        final entry = displayItems[index];
+                        if (entry is _DateHeaderItem) {
+                          return _HistoryDateHeader(
+                            label: entry.label,
+                            countLabel: s.dayPhraseCount(entry.count),
+                            topPadding: index == 0 ? 4 : 18,
+                          );
+                        }
+                        final msg = (entry as _MessageCardItem).message;
                         final isJaTarget =
                             msg.targetLang == TranslationLanguage.japanese;
-                        return Material(
-                          color: AppTheme.washiCard.withValues(alpha: 0.93),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(20),
-                            side: BorderSide(
-                              color: msg.isPlaying
-                                  ? AppTheme.cinnabar
-                                  : AppTheme.lineSubtle,
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: Material(
+                            color: AppTheme.washiCard.withValues(alpha: 0.93),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(20),
+                              side: BorderSide(
+                                color: msg.isPlaying
+                                    ? AppTheme.cinnabar
+                                    : AppTheme.lineSubtle,
+                              ),
                             ),
-                          ),
-                          clipBehavior: Clip.antiAlias,
-                          child: InkWell(
-                            onTap: () => widget.onOpenInTranslate(msg),
-                            child: Padding(
-                              padding: const EdgeInsets.all(16),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Text(
-                                        s.directionBadge(msg.sourceLang),
-                                        style: AppTheme.sansStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w600,
-                                          color: AppTheme.cinnabar,
-                                        ),
-                                      ),
-                                      const Spacer(),
-                                      Text(
-                                        _formatTime(msg.timestamp),
-                                        style: AppTheme.sansStyle(
-                                          fontSize: 11,
-                                          color: AppTheme.sumiMuted,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    msg.originalText,
-                                    style: AppTheme.sansStyle(
-                                      fontSize: 14,
-                                      color: AppTheme.sumiMuted,
-                                      height: 1.4,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  const Divider(
-                                    height: 1,
-                                    color: AppTheme.lineSubtle,
-                                  ),
-                                  const SizedBox(height: 10),
-                                  Text(
-                                    msg.translatedText,
-                                    style: isJaTarget
-                                        ? AppTheme.minchoStyle(
-                                            fontSize: 18,
-                                            fontWeight: FontWeight.w500,
-                                            height: 1.55,
-                                            color: AppTheme.sumi,
-                                          )
-                                        : AppTheme.sansStyle(
-                                            fontSize: 16,
-                                            fontWeight: FontWeight.w600,
-                                            height: 1.4,
-                                            color: AppTheme.sumi,
-                                          ),
-                                  ),
-                                  const SizedBox(height: 12),
-                                  Row(
-                                    mainAxisAlignment: MainAxisAlignment.end,
-                                    children: [
-                                      IconButton(
-                                        tooltip: s.copyTooltip,
-                                        onPressed: () {
-                                          Clipboard.setData(
-                                            ClipboardData(
-                                              text: msg.translatedText,
-                                            ),
-                                          );
-                                          ScaffoldMessenger.of(context)
-                                              .showSnackBar(
-                                            SnackBar(
-                                              content: Text(s.copiedSnackbar),
-                                              duration:
-                                                  const Duration(seconds: 1),
-                                            ),
-                                          );
-                                        },
-                                        icon: const Icon(
-                                          Icons.content_copy_rounded,
-                                          size: 17,
-                                          color: AppTheme.sumiMuted,
-                                        ),
-                                        visualDensity: VisualDensity.compact,
-                                      ),
-                                      IconButton(
-                                        tooltip: s.expandTooltip,
-                                        onPressed: () =>
-                                            widget.onOpenFullscreen(msg),
-                                        icon: const Icon(
-                                          Icons.fullscreen_rounded,
-                                          size: 19,
-                                          color: AppTheme.sumiMuted,
-                                        ),
-                                        visualDensity: VisualDensity.compact,
-                                      ),
-                                      const SizedBox(width: 4),
-                                      ElevatedButton.icon(
-                                        onPressed: () =>
-                                            widget.onPlayTranslation(msg.id),
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor: msg.isPlaying
-                                              ? AppTheme.cinnabarDeep
-                                              : AppTheme.cinnabarLight,
-                                          foregroundColor: msg.isPlaying
-                                              ? Colors.white
-                                              : AppTheme.cinnabar,
-                                          elevation: 0,
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 12,
-                                            vertical: 6,
-                                          ),
-                                          shape: const StadiumBorder(),
-                                          minimumSize: const Size(0, 32),
-                                        ),
-                                        icon: Icon(
-                                          msg.isPlaying
-                                              ? Icons.stop_rounded
-                                              : Icons.volume_up_rounded,
-                                          size: 15,
-                                        ),
-                                        label: Text(
-                                          msg.isPlaying
-                                              ? s.stopLabel
-                                              : s.listenLabel,
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              onTap: () => widget.onOpenInTranslate(msg),
+                              child: Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Text(
+                                          s.directionBadge(msg.sourceLang),
                                           style: AppTheme.sansStyle(
-                                            fontSize: 12,
+                                            fontSize: 11,
                                             fontWeight: FontWeight.w600,
-                                            color: msg.isPlaying
+                                            color: AppTheme.cinnabar,
+                                          ),
+                                        ),
+                                        const Spacer(),
+                                        Text(
+                                          _formatTime(msg.timestamp),
+                                          style: AppTheme.sansStyle(
+                                            fontSize: 11,
+                                            color: AppTheme.sumiMuted,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      msg.originalText,
+                                      style: AppTheme.sansStyle(
+                                        fontSize: 14,
+                                        color: AppTheme.sumiMuted,
+                                        height: 1.4,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    const Divider(
+                                      height: 1,
+                                      color: AppTheme.lineSubtle,
+                                    ),
+                                    const SizedBox(height: 10),
+                                    Text(
+                                      msg.translatedText,
+                                      style: isJaTarget
+                                          ? AppTheme.minchoStyle(
+                                              fontSize: 18,
+                                              fontWeight: FontWeight.w500,
+                                              height: 1.55,
+                                              color: AppTheme.sumi,
+                                            )
+                                          : AppTheme.sansStyle(
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.w600,
+                                              height: 1.4,
+                                              color: AppTheme.sumi,
+                                            ),
+                                    ),
+                                    const SizedBox(height: 12),
+                                    Row(
+                                      mainAxisAlignment: MainAxisAlignment.end,
+                                      children: [
+                                        IconButton(
+                                          tooltip: s.copyTooltip,
+                                          onPressed: () {
+                                            Clipboard.setData(
+                                              ClipboardData(
+                                                text: msg.translatedText,
+                                              ),
+                                            );
+                                            ScaffoldMessenger.of(context)
+                                                .showSnackBar(
+                                              SnackBar(
+                                                content: Text(s.copiedSnackbar),
+                                                duration:
+                                                    const Duration(seconds: 1),
+                                              ),
+                                            );
+                                          },
+                                          icon: const Icon(
+                                            Icons.content_copy_rounded,
+                                            size: 17,
+                                            color: AppTheme.sumiMuted,
+                                          ),
+                                          visualDensity: VisualDensity.compact,
+                                        ),
+                                        IconButton(
+                                          tooltip: s.expandTooltip,
+                                          onPressed: () =>
+                                              widget.onOpenFullscreen(msg),
+                                          icon: const Icon(
+                                            Icons.fullscreen_rounded,
+                                            size: 19,
+                                            color: AppTheme.sumiMuted,
+                                          ),
+                                          visualDensity: VisualDensity.compact,
+                                        ),
+                                        const SizedBox(width: 4),
+                                        ElevatedButton.icon(
+                                          onPressed: () =>
+                                              widget.onPlayTranslation(msg.id),
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor: msg.isPlaying
+                                                ? AppTheme.cinnabarDeep
+                                                : AppTheme.cinnabarLight,
+                                            foregroundColor: msg.isPlaying
                                                 ? Colors.white
                                                 : AppTheme.cinnabar,
+                                            elevation: 0,
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 12,
+                                              vertical: 6,
+                                            ),
+                                            shape: const StadiumBorder(),
+                                            minimumSize: const Size(0, 32),
+                                          ),
+                                          icon: Icon(
+                                            msg.isPlaying
+                                                ? Icons.stop_rounded
+                                                : Icons.volume_up_rounded,
+                                            size: 15,
+                                          ),
+                                          label: Text(
+                                            msg.isPlaying
+                                                ? s.stopLabel
+                                                : s.listenLabel,
+                                            style: AppTheme.sansStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w600,
+                                              color: msg.isPlaying
+                                                  ? Colors.white
+                                                  : AppTheme.cinnabar,
+                                            ),
                                           ),
                                         ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
+                                      ],
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
@@ -418,6 +480,63 @@ class _HistoryViewState extends State<HistoryView> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _HistoryDateHeader extends StatelessWidget {
+  final String label;
+  final String countLabel;
+  final double topPadding;
+
+  const _HistoryDateHeader({
+    required this.label,
+    required this.countLabel,
+    required this.topPadding,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(2, topPadding, 2, 10),
+      child: Row(
+        children: [
+          Container(
+            width: 6,
+            height: 6,
+            decoration: const BoxDecoration(
+              color: AppTheme.cinnabar,
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            label,
+            style: AppTheme.sansStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.4,
+              color: AppTheme.sumi,
+            ),
+          ),
+          const SizedBox(width: 10),
+          const Expanded(
+            child: Divider(
+              height: 1,
+              color: AppTheme.lineSubtle,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Text(
+            countLabel,
+            style: AppTheme.sansStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w500,
+              color: AppTheme.sumiMuted,
+            ),
+          ),
+        ],
       ),
     );
   }
