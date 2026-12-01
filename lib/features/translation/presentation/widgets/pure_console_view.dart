@@ -115,99 +115,97 @@ class _PureConsoleViewState extends State<PureConsoleView> {
         child: Column(
           children: [
             Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
-                physics: const BouncingScrollPhysics(),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _DirectionPill(
-                      strings: s,
-                      activeLanguage: widget.activeLanguage,
-                      disabled: widget.isBusy,
-                      onSwap: () => widget.onLanguageChanged(
-                        widget.activeLanguage.opposite,
-                      ),
-                    ),
-                    if (widget.errorMessage != null &&
-                        widget.errorMessage!.trim().isNotEmpty) ...[
-                      const SizedBox(height: 12),
-                      _NoticeStrip(
-                        message: widget.errorMessage!,
-                        onDismiss: widget.onDismissError,
-                      ),
-                    ],
-                    const SizedBox(height: 16),
-                    _HeroStageCard(
-                      strings: s,
-                      message: heroMessage,
-                      isSlowMode: widget.isSlowMode,
-                      justCopied: _justCopied,
-                      onCopy: heroMessage == null ||
-                              heroMessage.translatedText == 'Translating...'
-                          ? null
-                          : () => _copyTranslation(heroMessage.translatedText),
-                      onPlaySource: heroMessage == null
-                          ? null
-                          : () => widget.onPlayOriginal(heroMessage.id),
-                      onPlayTarget: heroMessage == null ||
-                              heroMessage.translatedText == 'Translating...'
-                          ? null
-                          : () => widget.onPlayTranslation(heroMessage.id),
-                      onToggleSlow: widget.onToggleSlowMode,
-                      onExpand: heroMessage == null ||
-                              heroMessage.translatedText == 'Translating...'
-                          ? null
-                          : () => widget.onOpenFullscreen(heroMessage),
-                    ),
-                    if (recentMessages.isNotEmpty) ...[
-                      const SizedBox(height: 24),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 76),
+                      physics: const BouncingScrollPhysics(),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Text(
-                            s.recentPhrasesTitle,
-                            style: AppTheme.sansStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: 1.4,
-                              color: AppTheme.sumiMuted,
+                          _DirectionPill(
+                            strings: s,
+                            activeLanguage: widget.activeLanguage,
+                            disabled: widget.isBusy,
+                            onSwap: () => widget.onLanguageChanged(
+                              widget.activeLanguage.opposite,
                             ),
                           ),
-                          Text(
-                            s.formatHistoryDate(recentMessages.first.timestamp),
-                            style: AppTheme.sansStyle(
-                              fontSize: 11,
-                              color: AppTheme.sumiMuted.withValues(alpha: 0.65),
+                          if (widget.errorMessage != null &&
+                              widget.errorMessage!.trim().isNotEmpty) ...[
+                            const SizedBox(height: 12),
+                            _NoticeStrip(
+                              message: widget.errorMessage!,
+                              onDismiss: widget.onDismissError,
                             ),
+                          ],
+                          const SizedBox(height: 16),
+                          _HeroStageCard(
+                            strings: s,
+                            message: heroMessage,
+                            isSlowMode: widget.isSlowMode,
+                            justCopied: _justCopied,
+                            onCopy: heroMessage == null ||
+                                    heroMessage.translatedText == 'Translating...'
+                                ? null
+                                : () => _copyTranslation(heroMessage.translatedText),
+                            onPlaySource: heroMessage == null
+                                ? null
+                                : () => widget.onPlayOriginal(heroMessage.id),
+                            onPlayTarget: heroMessage == null ||
+                                    heroMessage.translatedText == 'Translating...'
+                                ? null
+                                : () => widget.onPlayTranslation(heroMessage.id),
+                            onToggleSlow: widget.onToggleSlowMode,
+                            onExpand: heroMessage == null ||
+                                    heroMessage.translatedText == 'Translating...'
+                                ? null
+                                : () => widget.onOpenFullscreen(heroMessage),
                           ),
+                          if (recentMessages.isNotEmpty) ...[
+                            const SizedBox(height: 24),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  s.recentPhrasesTitle,
+                                  style: AppTheme.sansStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    letterSpacing: 1.4,
+                                    color: AppTheme.sumiMuted,
+                                  ),
+                                ),
+                                Text(
+                                  s.formatHistoryDate(recentMessages.first.timestamp),
+                                  style: AppTheme.sansStyle(
+                                    fontSize: 11,
+                                    color: AppTheme.sumiMuted.withValues(alpha: 0.65),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            for (var i = 0; i < recentMessages.length; i++) ...[
+                              _RecentPhraseRow(
+                                strings: s,
+                                message: recentMessages[i],
+                                onTap: () => widget.onSelectMessage(recentMessages[i]),
+                                onSpeak: () =>
+                                    widget.onPlayTranslation(recentMessages[i].id),
+                              ),
+                              if (i < recentMessages.length - 1)
+                                const Divider(height: 1, color: AppTheme.lineSubtle),
+                            ],
+                          ],
                         ],
                       ),
-                      const SizedBox(height: 8),
-                      for (var i = 0; i < recentMessages.length; i++) ...[
-                        _RecentPhraseRow(
-                          strings: s,
-                          message: recentMessages[i],
-                          onTap: () => widget.onSelectMessage(recentMessages[i]),
-                          onSpeak: () =>
-                              widget.onPlayTranslation(recentMessages[i].id),
-                        ),
-                        if (i < recentMessages.length - 1)
-                          const Divider(height: 1, color: AppTheme.lineSubtle),
-                      ],
-                    ],
-                  ],
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Align(
-                    alignment: Alignment.centerRight,
+                    ),
+                  ),
+                  Positioned(
+                    right: 16,
+                    bottom: 8,
                     child: _FloatingMicButton(
                       strings: s,
                       activeLanguage: widget.activeLanguage,
@@ -215,17 +213,19 @@ class _PureConsoleViewState extends State<PureConsoleView> {
                       onTap: widget.onStartMic,
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  _BottomTextBar(
-                    strings: s,
-                    controller: _textController,
-                    focusNode: _focusNode,
-                    activeLanguage: widget.activeLanguage,
-                    hasText: _hasText,
-                    isBusy: widget.isBusy,
-                    onSubmit: _submitText,
-                  ),
                 ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+              child: _BottomTextBar(
+                strings: s,
+                controller: _textController,
+                focusNode: _focusNode,
+                activeLanguage: widget.activeLanguage,
+                hasText: _hasText,
+                isBusy: widget.isBusy,
+                onSubmit: _submitText,
               ),
             ),
           ],

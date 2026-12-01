@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,9 +8,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:edge_translator/core/constants/app_constants.dart';
 import 'package:edge_translator/core/l10n/app_strings.dart';
 import 'package:edge_translator/core/services/history_storage_service.dart';
+import 'package:edge_translator/features/translation/data/datasources/sherpa_asr_service_impl.dart';
 import 'package:edge_translator/features/translation/domain/models/chat_message.dart';
 import 'package:edge_translator/features/translation/domain/services/nmt_service.dart';
 import 'package:edge_translator/features/translation/presentation/widgets/history_view.dart';
+import 'package:edge_translator/features/translation/presentation/widgets/pure_console_view.dart';
 import 'package:edge_translator/features/translation/presentation/widgets/top_ad_banner.dart';
 import 'package:edge_translator/features/translation/presentation/widgets/zen_header.dart';
 import 'package:edge_translator/providers/service_providers.dart';
@@ -209,5 +212,85 @@ void main() {
     final bannerRect = tester.getRect(find.byType(TopAdBanner));
     expect(bannerRect.height, 52.0);
     expect(bannerRect.top, closeTo(headerRect.bottom, 0.01));
+  });
+
+  testWidgets('Floating mic overlaps bottom-right of scroll area with no dead gap above text bar', (WidgetTester tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PureConsoleView(
+            strings: AppStrings.of(TranslationLanguage.english),
+            activeLanguage: TranslationLanguage.english,
+            onLanguageChanged: (_) {},
+            messages: const [],
+            selectedMessage: null,
+            onSelectMessage: (_) {},
+            isBusy: false,
+            isSlowMode: false,
+            onDismissError: () {},
+            onSendText: (_) {},
+            onStartMic: () {},
+            onPlayTranslation: (_) {},
+            onPlayOriginal: (_) {},
+            onOpenFullscreen: (_) {},
+            onToggleSlowMode: () {},
+          ),
+        ),
+      ),
+    );
+
+    final scrollRect = tester.getRect(find.byType(SingleChildScrollView));
+    final micRect = tester.getRect(find.byIcon(Icons.mic_rounded));
+    final textBarRect = tester.getRect(find.byType(TextField));
+
+    // Mic floats inside the bottom-right of the scroll viewport (no dead horizontal gap)
+    expect(micRect.bottom, lessThanOrEqualTo(scrollRect.bottom));
+    expect(micRect.top, greaterThan(scrollRect.top));
+    expect(micRect.center.dx, greaterThan(textBarRect.center.dx));
+    expect(textBarRect.top - scrollRect.bottom, lessThan(24.0));
+  });
+
+  test('ASR pause splitting and English/Japanese punctuation formatting', () {
+    // Two 0.5s speech segments separated by a 0.6s silence pause at 16 kHz
+    final samples = Float32List(16000 * 2);
+    for (var i = 1600; i < 9600; i++) {
+      samples[i] = 0.2;
+    }
+    for (var i = 19200; i < 27200; i++) {
+      samples[i] = 0.2;
+    }
+    final chunks = splitSpeechBySilencePauses(samples);
+    expect(chunks.length, 2);
+
+    // English punctuation
+    expect(
+      punctuateTranscriptSegment('do you know how we can get to the station.', language: 'en'),
+      'Do you know how we can get to the station?',
+    );
+    expect(
+      punctuateTranscriptSegment('how do I get to station', language: 'en'),
+      'How do I get to station?',
+    );
+    expect(
+      punctuateTranscriptSegment('hello', language: 'en'),
+      'Hello.',
+    );
+
+    // Japanese punctuation
+    expect(
+      punctuateTranscriptSegment('どうやって駅まで行きますか', language: 'ja'),
+      'どうやって駅まで行きますか？',
+    );
+    expect(
+      punctuateTranscriptSegment('試験で成績を改善できます。', language: 'ja'),
+      '試験で成績を改善できます。',
+    );
+    expect(
+      punctuateTranscriptSegment('東京駅に着きました', language: 'ja'),
+      '東京駅に着きました。',
+    );
   });
 }

@@ -509,6 +509,7 @@ Object? _asrWorkerHandler(Object? request, Map<String, Object?> state) {
     case 'dispose':
       (state.remove('recognizer') as sherpa.OfflineRecognizer?)?.free();
       (state.remove('vad') as sherpa.VoiceActivityDetector?)?.free();
+      (state.remove('pauseVad') as sherpa.VoiceActivityDetector?)?.free();
       state.clear();
       return true;
 
@@ -636,9 +637,16 @@ Map<String, String> _transcribeInWorker(
       }
 
       if (cleaned.isNotEmpty) {
-        transcripts.add(cleaned);
+        final chunkIsJa = langCode == 'ja' ||
+            _hasJapaneseKana(cleaned) ||
+            (isJapaneseText(cleaned) && !RegExp(r'[A-Za-z]').hasMatch(cleaned));
+        final punctuated = punctuateTranscriptSegment(
+          cleaned,
+          language: chunkIsJa ? 'ja' : 'en',
+        );
+        transcripts.add(punctuated);
         if (langCode.isNotEmpty) lastLang = langCode;
-        if (langCode == 'ja' || _hasJapaneseKana(cleaned)) {
+        if (chunkIsJa) {
           detectedJa = true;
         }
       }
@@ -697,12 +705,15 @@ Map<String, String> _transcribeInWorker(
   }
 }
 
-sherpa.VoiceActivityDetector _createSileroVad(String modelPath) {
+sherpa.VoiceActivityDetector _createSileroVad(
+  String modelPath, {
+  double minSilenceDuration = 0.8,
+}) {
   final sileroConfig = sherpa.SileroVadModelConfig(
     model: modelPath,
     threshold: 0.35,
-    minSilenceDuration: 0.8,
-    minSpeechDuration: 0.2,
+    minSilenceDuration: minSilenceDuration,
+    minSpeechDuration: 0.18,
     windowSize: 512,
   );
   final vadConfig = sherpa.VadModelConfig(
@@ -735,17 +746,13 @@ List<Float32List> _extractSpeechChunks(Float32List samples, Map<String, Object?>
   final trimmed = _trimSilence(samples);
   if (trimmed == null || trimmed.isEmpty) return const [];
 
-  if (trimmed.length <= 12 * AppConstants.audioSampleRate) {
-    return [trimmed];
-  }
-
-  var vad = state['vad'] as sherpa.VoiceActivityDetector?;
+  var vad = state['pauseVad'] as sherpa.VoiceActivityDetector?;
   if (vad == null) {
     final vadPath = state['vadPath'] as String? ?? '';
     if (vadPath.isNotEmpty && File(vadPath).existsSync()) {
       try {
-        vad = _createSileroVad(vadPath);
-        state['vad'] = vad;
+        vad = _createSileroVad(vadPath, minSilenceDuration: 0.45);
+        state['pauseVad'] = vad;
       } catch (_) {}
     }
   }
@@ -769,43 +776,93 @@ List<Float32List> _extractSpeechChunks(Float32List samples, Map<String, Object?>
     vad.clear();
 
     if (vadSegments.isNotEmpty) {
-      return _mergeShortSegments(vadSegments, maxSamples: maxChunkSamples);
+      // Keep pause-separated segments distinct (only split segments > 24s)
+      // so each natural pause receives its own full stop or question mark.
+      final out = <Float32List>[];
+      for (final seg in vadSegments) {
+        if (seg.length > maxChunkSamples) {
+          out.addAll(_splitLongAudio(seg, maxChunkSamples));
+        } else {
+          out.add(seg);
+        }
+      }
+      if (out.length > 1) return out;
     }
   }
 
-  return _splitLongAudio(trimmed, maxChunkSamples);
+  return splitSpeechBySilencePauses(trimmed, maxChunkSamples: maxChunkSamples);
 }
 
-List<Float32List> _mergeShortSegments(
-  List<Float32List> segments, {
-  required int maxSamples,
+/// Splits audio into separate utterance chunks whenever a silence pause of at
+/// least [minPauseSamples] (~450 ms at 16 kHz) occurs, enabling automatic full
+/// stops / question marks at natural speaking pauses.
+List<Float32List> splitSpeechBySilencePauses(
+  Float32List samples, {
+  int minPauseSamples = 7200,
+  int maxChunkSamples = 24 * AppConstants.audioSampleRate,
 }) {
-  final merged = <Float32List>[];
-  final current = <double>[];
-  const gapSamples = 2400; // 150ms natural inter-clause pause
+  if (samples.length <= minPauseSamples) {
+    return samples.length <= maxChunkSamples
+        ? [samples]
+        : _splitLongAudio(samples, maxChunkSamples);
+  }
 
-  for (final seg in segments) {
-    if (current.isNotEmpty && current.length + gapSamples + seg.length > maxSamples) {
-      merged.add(Float32List.fromList(current));
-      current.clear();
+  const winSamples = 320; // 20 ms at 16 kHz
+  const silenceRmsThreshold = 0.008;
+  const keepPadSamples = 2400; // 150 ms edge cushion around speech
+
+  final segments = <Float32List>[];
+  var speechStart = -1;
+  var silenceRun = 0;
+
+  for (var pos = 0; pos < samples.length; pos += winSamples) {
+    final end = math.min(samples.length, pos + winSamples);
+    var sumSq = 0.0;
+    for (var i = pos; i < end; i++) {
+      final v = samples[i];
+      sumSq += v * v;
     }
-    if (current.isNotEmpty) {
-      current.addAll(List<double>.filled(gapSamples, 0.0));
-    }
-    if (seg.length > maxSamples) {
-      if (current.isNotEmpty) {
-        merged.add(Float32List.fromList(current));
-        current.clear();
+    final rms = math.sqrt(sumSq / (end - pos));
+    final isSilent = rms < silenceRmsThreshold;
+
+    if (!isSilent) {
+      if (speechStart == -1) {
+        speechStart = math.max(0, pos - keepPadSamples);
       }
-      merged.addAll(_splitLongAudio(seg, maxSamples));
-    } else {
-      current.addAll(seg);
+      silenceRun = 0;
+    } else if (speechStart != -1) {
+      silenceRun += (end - pos);
+      if (silenceRun >= minPauseSamples) {
+        final segEnd = math.min(samples.length, pos - silenceRun + keepPadSamples);
+        if (segEnd - speechStart >= 3200) {
+          final slice = Float32List.sublistView(samples, speechStart, segEnd);
+          if (slice.length > maxChunkSamples) {
+            segments.addAll(_splitLongAudio(slice, maxChunkSamples));
+          } else {
+            segments.add(slice);
+          }
+        }
+        speechStart = -1;
+        silenceRun = 0;
+      }
     }
   }
-  if (current.isNotEmpty) {
-    merged.add(Float32List.fromList(current));
+
+  if (speechStart != -1) {
+    final slice = Float32List.sublistView(samples, speechStart, samples.length);
+    if (slice.length > maxChunkSamples) {
+      segments.addAll(_splitLongAudio(slice, maxChunkSamples));
+    } else {
+      segments.add(slice);
+    }
   }
-  return merged;
+
+  if (segments.isEmpty) {
+    return samples.length <= maxChunkSamples
+        ? [samples]
+        : _splitLongAudio(samples, maxChunkSamples);
+  }
+  return segments;
 }
 
 Float32List _padSilence(Float32List samples, int padSamples) {
@@ -903,4 +960,73 @@ String _cleanAsrText(String raw) {
       .replaceAll(RegExp(r'\((?:silence|music|applause|inaudible|noise|blank audio)\)', caseSensitive: false), '')
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
+}
+
+/// Applies relevant sentence-ending punctuation (`.` / `。` for statements,
+/// `?` / `？` for questions) to a transcribed speech segment.
+String punctuateTranscriptSegment(
+  String text, {
+  required String language,
+}) {
+  var trimmed = text.trim();
+  if (trimmed.isEmpty) return '';
+
+  final isJa = language.toLowerCase().startsWith('ja');
+  if (isJa) {
+    if (trimmed.endsWith('.')) {
+      trimmed = '${trimmed.substring(0, trimmed.length - 1)}。';
+    } else if (trimmed.endsWith('?')) {
+      trimmed = '${trimmed.substring(0, trimmed.length - 1)}？';
+    } else if (trimmed.endsWith('!')) {
+      trimmed = '${trimmed.substring(0, trimmed.length - 1)}！';
+    }
+
+    final hasTerminal = trimmed.endsWith('。') ||
+        trimmed.endsWith('？') ||
+        trimmed.endsWith('！');
+    final body = hasTerminal
+        ? trimmed.substring(0, trimmed.length - 1)
+        : trimmed;
+
+    final isJaQuestion = RegExp(
+      r'(?:ですか|ますか|でしょうか|でしょうかね|ませんか|ましょうか|でしたか|ましたか|かな|かしら|だっけ|っけ|か|の)$',
+    ).hasMatch(body) ||
+        (RegExp(r'(?:どこ|いつ|誰|だれ|何|なに|なぜ|どうして|どうやって|いくら|いくつ|どれ|どちら|どの|どんな|には)$')
+            .hasMatch(body));
+
+    if (isJaQuestion && !trimmed.endsWith('！')) {
+      return '$body？';
+    }
+    return hasTerminal ? trimmed : '$body。';
+  }
+
+  // English punctuation & capitalization
+  if (RegExp(r'^[a-z]').hasMatch(trimmed)) {
+    trimmed = trimmed[0].toUpperCase() + trimmed.substring(1);
+  }
+  final hasTerminal = trimmed.endsWith('.') ||
+      trimmed.endsWith('?') ||
+      trimmed.endsWith('!');
+  final body = hasTerminal
+      ? trimmed.substring(0, trimmed.length - 1).trimRight()
+      : trimmed;
+
+  final isHowToPhrase = RegExp(r'^how to\b', caseSensitive: false).hasMatch(body);
+  final isExclamativeWhat = RegExp(r'^what (?:a|an)\b', caseSensitive: false).hasMatch(body);
+  final startsWithQuestionWord = RegExp(
+    r'^(?:who|what|when|where|why|how|which|whose|whom|is|are|am|was|were|do|does|did|can|could|will|would|shall|should|have|has|had|may|might)\b',
+    caseSensitive: false,
+  ).hasMatch(body);
+  final endsWithQuestionTag = RegExp(
+    r",\s*(?:right|isn't it|aren't you|don't you|doesn't it|didn't you|can't you|can't we|won't you|wouldn't it|is it)\s*$",
+    caseSensitive: false,
+  ).hasMatch(body);
+
+  final isEnQuestion = (!isHowToPhrase && !isExclamativeWhat && startsWithQuestionWord) ||
+      endsWithQuestionTag;
+
+  if (isEnQuestion && !trimmed.endsWith('!')) {
+    return '$body?';
+  }
+  return hasTerminal ? trimmed : '$body.';
 }
